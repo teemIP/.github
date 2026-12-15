@@ -20,10 +20,30 @@ jobs:
             exit 1
           fi
 
+      - name: Compute build number
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAST_BUILD: ${{ vars.TEEMIP_BUILD }}
+        run: |
+          NAME=${{ github.event.repository.name }}
+          # Reuse the build number of a zip already attached to this release (re-run)
+          BUILD=$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' 2>/dev/null \
+            | sed -nE "s/^$NAME-$GITHUB_REF_NAME-([0-9]+)\.zip$/\1/p" | head -1)
+          if [ -z "$BUILD" ]; then
+            LAST=$( { echo "$LAST_BUILD"; gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q '.[].assets[].name' \
+              | sed -nE "s/^$NAME-.*-([0-9]+)\.zip$/\1/p"; } | grep -E '^[0-9]+$' | sort -n | tail -1)
+            if [ -z "$LAST" ]; then
+              echo "::error::No previous build number: set repository variable TEEMIP_BUILD to the last build number used"
+              exit 1
+            fi
+            BUILD=$((LAST + 1))
+          fi
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+
       - name: Build zip
         run: |
           NAME=${{ github.event.repository.name }}
-          ZIP="$NAME-$GITHUB_REF_NAME.zip"
+          ZIP="$NAME-$GITHUB_REF_NAME-$BUILD.zip"
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
           git archive --format=zip --prefix="$NAME/" -o "$ZIP" "$GITHUB_REF_NAME" -- . \
             ':(exclude).github' ':(exclude).gitignore' \
